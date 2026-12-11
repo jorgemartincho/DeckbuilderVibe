@@ -23,6 +23,7 @@ public class GameManager : MonoBehaviour
     [SerializeField] private GameObject victoryPanel;
     [SerializeField] private GameObject defeatPanel;
     [SerializeField] private EncounterManager encounters;
+    [SerializeField] private RewardManager rewards;
     [FormerlySerializedAs("victoryRestartButton")]
     [SerializeField] private Button victoryContinueButton;
     [SerializeField] private Button defeatRestartButton;
@@ -77,6 +78,13 @@ public class GameManager : MonoBehaviour
     /// </summary>
     public void Continue()
     {
+        if (rewards != null && rewards.HasPendingRewards)
+        {
+            Debug.LogWarning(
+                "GameManager: elige una recompensa (RewardManager.ApplyReward) antes de continuar.");
+            return;
+        }
+
         CurrentOutcome = Outcome.None;
         HidePanels();
         if (encounters != null && encounters.TryAdvance())
@@ -106,6 +114,11 @@ public class GameManager : MonoBehaviour
     {
         CurrentOutcome = Outcome.Victory;
         HidePanels();
+        if (rewards != null)
+        {
+            rewards.GenerateRewards();
+        }
+
         if (victoryPanel != null)
         {
             victoryPanel.SetActive(true);

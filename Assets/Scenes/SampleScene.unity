@@ -3263,6 +3263,7 @@ GameObject:
   - component: {fileID: 1847690529}
   - component: {fileID: 1847690530}
   - component: {fileID: 1847690531}
+  - component: {fileID: 1847690532}
   m_Layer: 0
   m_Name: GameManager
   m_TagString: Untagged
@@ -3302,8 +3303,23 @@ MonoBehaviour:
   victoryPanel: {fileID: 1133170862}
   defeatPanel: {fileID: 797440762}
   encounters: {fileID: 1847690531}
+  rewards: {fileID: 1847690532}
   victoryContinueButton: {fileID: 1608133660}
   defeatRestartButton: {fileID: 670481020}
+--- !u!114 &1847690532
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1847690528}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8d99e69185dd7d441a437a7bab869081, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::RewardManager
+  rewardPool: {fileID: 11400000, guid: c4e8f2a19b3d4e5f8a7c6d5e4f3b2a10, type: 2}
+  deckManager: {fileID: 1322581716}
 --- !u!114 &1847690531
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -28,6 +28,7 @@ public class DeckManager : MonoBehaviour
     public IReadOnlyList<CardData> DiscardPile => _discardPile;
     public int DrawCount => _drawPile.Count;
     public int DiscardCount => _discardPile.Count;
+    public int RunDeckCardCount => startingDeck.Count;
 
     private void Start()
     {
@@ -55,6 +56,19 @@ public class DeckManager : MonoBehaviour
     public void ResetCombatDeck()
     {
         InitializeCombatDeck(startingDeck);
+    }
+
+    /// <summary>
+    /// Añade una carta al mazo de la run (persiste entre encuentros hasta reiniciar la escena).
+    /// </summary>
+    public void AddCardToRunDeck(CardData card)
+    {
+        if (card == null)
+        {
+            return;
+        }
+
+        startingDeck.Add(card);
     }
 
     /// <summary>

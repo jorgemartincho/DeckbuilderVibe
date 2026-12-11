@@ -9,6 +9,10 @@ public class CardData : ScriptableObject
     [Header("Identidad")]
     public string id;
     public string cardName;
+    public CardRarity rarity = CardRarity.Common;
+
+    [Tooltip("Peso en el pool de recompensas. 0 = usar el peso por defecto de la rareza.")]
+    public float weightOverride;
 
     [Header("Presentación")]
     [Tooltip("Coste de energía para jugar la carta.")]
