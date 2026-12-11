@@ -1,0 +1,21 @@
+# Contexto y Reglas del Proyecto: Roguelike Deckbuilder Mobile (Unity 2D URP)
+
+## Arquitectura y Principios
+- Motor: Unity 2022.3+ / 6000+ (URP 2D).
+- Plataforma: Android Mobile (Orientación Vertical / Portrait 9:16).
+- Patrón Data-Driven: Usa ScriptableObjects para datos estáticos (Cartas, Enemigos, Reliquias).
+- Separación de responsabilidades: Monobehaviours pequeños y desacoplados.
+
+## Reglas de C# y Eventos Táctiles (Móvil)
+- NUNCA uses `OnMouseDown`, `OnMouseDrag` ni `OnMouseUp`.
+- Implementa SIEMPRE las interfaces táctiles de EventSystem: `IPointerDownHandler`, `IDragHandler`, `IPointerUpHandler`, `IPointerEnterHandler`, `IPointerExitHandler`.
+- Usa `TextMeshProUGUI` en lugar del UI Text heredado.
+
+## Rendimiento en Móvil
+- Evita `Instantiate` y `Destroy` excesivos durante el combate (prepara el código para Object Pooling o reciclaje de elementos UI).
+- Evita asignaciones de memoria (allocations) en `Update()` para prevenir micro-tirones del Garbage Collector en Android.
+
+## Pipeline CLI — simulación de puntero (Play Mode)
+- Comando canónico para arrastrar CardUI / EventSystem: `simulate_playmode_pointer` (`--x --y --action down|move|up|click --button left|right|middle`).
+- No uses el `simulate_pointer` del paquete Unity Pipeline: inyecta input de Editor y no arrastra cartas (el `move` suelta el press).
+- `simulate_pointer` en este proyecto está deprecado y reenvía a `simulate_playmode_pointer`; igual, llama siempre al nombre canónico.
