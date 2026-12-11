@@ -55,6 +55,9 @@ public class CardUI : MonoBehaviour,
 
     public CardData Data => _data;
     public int HandIndex { get; set; }
+    public Vector3 HomeLocalPosition => _originalLocalPosition;
+    public Quaternion HomeLocalRotation => _originalLocalRotation;
+    public Vector3 HomeLocalScale => _originalLocalScale;
 
     private void Awake()
     {
@@ -128,32 +131,118 @@ public class CardUI : MonoBehaviour,
 
     public void OnPointerDown(PointerEventData eventData)
     {
-        StopReturnIfRunning();
-        CacheHomeIfNeeded();
+        if (_hand != null)
+        {
+            _hand.OnCardPointerDown(this, eventData);
+        }
     }
 
     public void OnBeginDrag(PointerEventData eventData)
+    {
+        if (_hand != null)
+        {
+            _hand.OnCardDrag(this, eventData);
+        }
+    }
+
+    public void OnDrag(PointerEventData eventData)
+    {
+        if (_hand != null)
+        {
+            _hand.OnCardDrag(this, eventData);
+        }
+    }
+
+    public void OnPointerUp(PointerEventData eventData)
+    {
+        if (_hand != null)
+        {
+            _hand.OnCardPointerUp(this, eventData);
+        }
+    }
+
+    public void OnEndDrag(PointerEventData eventData)
+    {
+        if (_hand != null)
+        {
+            _hand.OnCardPointerUp(this, eventData);
+        }
+    }
+
+    public void OnPointerEnter(PointerEventData eventData)
+    {
+        if (_isDragging || _returnRoutine != null || (_hand != null && _hand.BlocksCardHover))
+        {
+            return;
+        }
+
+        _rectTransform.localScale = Vector3.one * hoverScale;
+        _rectTransform.SetAsLastSibling();
+    }
+
+    public void OnPointerExit(PointerEventData eventData)
+    {
+        if (_isDragging || _returnRoutine != null || (_hand != null && _hand.BlocksCardHover))
+        {
+            return;
+        }
+
+        _rectTransform.localScale = _originalLocalScale;
+        _rectTransform.SetSiblingIndex(_originalSiblingIndex);
+    }
+
+    /// <summary>
+    /// Carta abierta en el recorrido: más grande, sin rotación y siempre delante.
+    /// </summary>
+    public void ApplyOpenVisual(float lift, float scale)
+    {
+        StopReturnIfRunning();
+        _rectTransform.localPosition = _originalLocalPosition + new Vector3(0f, lift, 0f);
+        _rectTransform.localRotation = Quaternion.identity;
+        _rectTransform.localScale = new Vector3(scale, scale, 1f);
+        _rectTransform.SetAsLastSibling();
+    }
+
+    public void ApplyHomeVisual()
+    {
+        _rectTransform.localPosition = _originalLocalPosition;
+        _rectTransform.localRotation = _originalLocalRotation;
+        _rectTransform.localScale = _originalLocalScale;
+        _rectTransform.SetSiblingIndex(_originalSiblingIndex);
+    }
+
+    public void BringToFront()
+    {
+        _rectTransform.SetAsLastSibling();
+    }
+
+    /// <summary>
+    /// El gesto hacia arriba confirmó que esta carta se agarra para jugarla.
+    /// </summary>
+    public void EnterPlayDrag(bool keepOpenScale)
     {
         _isDragging = true;
         _dropResolved = false;
         StopReturnIfRunning();
         CacheHomeIfNeeded();
 
-        // Permite detectar la zona de juego debajo de la carta.
         _canvasGroup.blocksRaycasts = false;
         _rectTransform.SetAsLastSibling();
         _rectTransform.localRotation = Quaternion.identity;
-        _rectTransform.localScale = Vector3.one * dragScale;
-        UpdatePlayZoneHighlight(eventData.position.y);
+        if (!keepOpenScale)
+        {
+            _rectTransform.localScale = Vector3.one * dragScale;
+        }
     }
 
-    public void OnDrag(PointerEventData eventData)
+    public void DragToPointer(PointerEventData eventData)
     {
         if (!_isDragging)
         {
             return;
         }
 
+        _rectTransform.SetAsLastSibling();
         Camera eventCamera = ResolveEventCamera(eventData);
         if (RectTransformUtility.ScreenPointToWorldPointInRectangle(
                 _rectTransform.parent as RectTransform,
@@ -167,36 +256,20 @@ public class CardUI : MonoBehaviour,
         UpdatePlayZoneHighlight(eventData.position.y);
     }
 
-    public void OnPointerUp(PointerEventData eventData)
+    public void FinishPlay(PointerEventData eventData)
     {
         TryResolveDrop(eventData);
     }
 
-    public void OnEndDrag(PointerEventData eventData)
+    public Camera GetEventCamera(PointerEventData eventData)
     {
-        TryResolveDrop(eventData);
+        return ResolveEventCamera(eventData);
     }
 
-    public void OnPointerEnter(PointerEventData eventData)
+    public void PrepareForGesture()
     {
-        if (_isDragging)
-        {
-            return;
-        }
-
-        _rectTransform.localScale = Vector3.one * hoverScale;
-        _rectTransform.SetAsLastSibling();
-    }
-
-    public void OnPointerExit(PointerEventData eventData)
-    {
-        if (_isDragging)
-        {
-            return;
-        }
-
-        _rectTransform.localScale = _originalLocalScale;
-        _rectTransform.SetSiblingIndex(_originalSiblingIndex);
+        StopReturnIfRunning();
+        CacheHomeIfNeeded();
     }
 
     private void TryResolveDrop(PointerEventData eventData)
