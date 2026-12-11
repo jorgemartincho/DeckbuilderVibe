@@ -1,5 +1,7 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.Localization;
 using UnityEngine.Localization.Settings;
 
@@ -26,8 +28,38 @@ public class HandManager : MonoBehaviour
     [SerializeField] private float arcHeight = 28f;
     [SerializeField] private int maxCardsForFullSpread = 5;
 
+    [Header("Gesto de la mano")]
+    [SerializeField] private float directionLockPixels = 24f;
+    [SerializeField] private float openLift = 120f;
+    [SerializeField] private float openScale = 1.45f;
+    [SerializeField] private float playCommitPixels = 72f;
+    [SerializeField] private float closeDuration = 0.18f;
+
+    private enum HandGestureMode
+    {
+        Idle,
+        Pending,
+        Browse,
+        Play
+    }
+
     private readonly List<CardUI> _cardsInHand = new List<CardUI>();
     private readonly List<CardUI> _pool = new List<CardUI>();
+
+    private HandGestureMode _gestureMode = HandGestureMode.Idle;
+    private CardUI _gestureCard;
+    private CardUI _openCard;
+    private CardUI _playCard;
+    private Vector2 _pressScreen;
+    private float _browseAnchorY;
+    private bool _gestureResolved;
+    private Coroutine _closeRoutine;
+    private CardUI _closingCard;
+    private Vector3 _closeStartPosition;
+    private Quaternion _closeStartRotation;
+    private Vector3 _closeStartScale;
+
+    public bool BlocksCardHover => _gestureMode != HandGestureMode.Idle || _closeRoutine != null;
 
     public int HandCount => _cardsInHand.Count;
     public int PoolCount => _pool.Count;
@@ -178,6 +210,7 @@ public class HandManager : MonoBehaviour
 
         CardData data = cardUI.Data;
         _cardsInHand.Remove(cardUI);
+        DetachGestureCard(cardUI);
         if (deckManager != null)
         {
             deckManager.Discard(data);
@@ -226,6 +259,12 @@ public class HandManager : MonoBehaviour
                 continue;
             }
 
+            card.HandIndex = i;
+            if (card == _playCard)
+            {
+                continue;
+            }
+
             float offsetFromCenter = i - middleIndex;
             float x = offsetFromCenter * spacing;
             float normalized = count == 1 ? 0f : offsetFromCenter / middleIndex;
@@ -238,9 +277,299 @@ public class HandManager : MonoBehaviour
             rect.localScale = Vector3.one;
             rect.SetSiblingIndex(i);
 
-            card.HandIndex = i;
             card.CaptureHandTransform();
         }
+
+        if (_playCard != null)
+        {
+            _playCard.BringToFront();
+        }
+        else if (_gestureMode == HandGestureMode.Browse && _openCard != null)
+        {
+            _openCard.ApplyOpenVisual(openLift, openScale);
+        }
+    }
+
+    public void OnCardPointerDown(CardUI card, PointerEventData eventData)
+    {
+        if (card == null || _gestureMode != HandGestureMode.Idle)
+        {
+            return;
+        }
+
+        CancelCloseAndSnap();
+        RestoreOtherCards(null);
+        card.PrepareForGesture();
+        _gestureCard = card;
+        _pressScreen = eventData.position;
+        _browseAnchorY = eventData.position.y;
+        _gestureResolved = false;
+        _playCard = null;
+        _openCard = null;
+        _gestureMode = HandGestureMode.Pending;
+    }
+
+    public void OnCardDrag(CardUI card, PointerEventData eventData)
+    {
+        if (_gestureResolved || card == null || card != _gestureCard)
+        {
+            return;
+        }
+
+        Vector2 delta = eventData.position - _pressScreen;
+        if (_gestureMode == HandGestureMode.Pending)
+        {
+            float lockDistance = directionLockPixels < 1f ? 1f : directionLockPixels;
+            if (delta.sqrMagnitude < lockDistance * lockDistance)
+            {
+                return;
+            }
+
+            if (delta.y > 0f && Mathf.Abs(delta.y) >= Mathf.Abs(delta.x))
+            {
+                BeginPlay(card, eventData);
+            }
+            else
+            {
+                _gestureMode = HandGestureMode.Browse;
+                _browseAnchorY = _pressScreen.y;
+                OpenCard(FindCardNearestToScreen(eventData));
+            }
+
+            return;
+        }
+
+        if (_gestureMode == HandGestureMode.Browse)
+        {
+            OpenCard(FindCardNearestToScreen(eventData));
+            if (eventData.position.y < _browseAnchorY)
+            {
+                _browseAnchorY = eventData.position.y;
+            }
+            else if (eventData.position.y - _browseAnchorY >= playCommitPixels)
+            {
+                BeginPlay(_openCard != null ? _openCard : card, eventData);
+            }
+
+            return;
+        }
+
+        if (_gestureMode == HandGestureMode.Play && _playCard != null)
+        {
+            _playCard.DragToPointer(eventData);
+        }
+    }
+
+    public void OnCardPointerUp(CardUI card, PointerEventData eventData)
+    {
+        if (_gestureResolved || card == null || card != _gestureCard)
+        {
+            return;
+        }
+
+        _gestureResolved = true;
+        CardUI playCard = _playCard;
+        CardUI openCard = _openCard;
+        HandGestureMode mode = _gestureMode;
+        _playCard = null;
+        _openCard = null;
+        _gestureCard = null;
+        _gestureMode = HandGestureMode.Idle;
+
+        if (mode == HandGestureMode.Play && playCard != null)
+        {
+            playCard.FinishPlay(eventData);
+            return;
+        }
+
+        if (mode == HandGestureMode.Browse && openCard != null)
+        {
+            _closingCard = openCard;
+            _closeStartPosition = openCard.transform.localPosition;
+            _closeStartRotation = openCard.transform.localRotation;
+            _closeStartScale = openCard.transform.localScale;
+            _closeRoutine = StartCoroutine(CloseOpenCardRoutine());
+        }
+    }
+
+    private void BeginPlay(CardUI card, PointerEventData eventData)
+    {
+        if (card == null)
+        {
+            return;
+        }
+
+        bool keepOpenScale = _openCard == card;
+        _openCard = null;
+        _playCard = card;
+        _gestureMode = HandGestureMode.Play;
+        RestoreOtherCards(card);
+        card.EnterPlayDrag(keepOpenScale);
+        card.DragToPointer(eventData);
+    }
+
+    private void OpenCard(CardUI card)
+    {
+        if (card == null)
+        {
+            return;
+        }
+
+        _openCard = card;
+        RestoreOtherCards(card);
+        card.ApplyOpenVisual(openLift, openScale);
+    }
+
+    private void RestoreOtherCards(CardUI except)
+    {
+        for (int i = 0; i < _cardsInHand.Count; i++)
+        {
+            CardUI card = _cardsInHand[i];
+            if (card == null || card == except)
+            {
+                continue;
+            }
+
+            card.ApplyHomeVisual();
+        }
+    }
+
+    private CardUI FindCardNearestToScreen(PointerEventData eventData)
+    {
+        RectTransform container = handContainer as RectTransform;
+        Camera eventCamera = _gestureCard != null ? _gestureCard.GetEventCamera(eventData) : null;
+        if (container == null ||
+            !RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                container,
+                eventData.position,
+                eventCamera,
+                out Vector2 localPoint))
+        {
+            return _gestureCard;
+        }
+
+        CardUI nearest = null;
+        float nearestDistance = float.MaxValue;
+        for (int i = 0; i < _cardsInHand.Count; i++)
+        {
+            CardUI card = _cardsInHand[i];
+            if (card == null)
+            {
+                continue;
+            }
+
+            float dx = card.HomeLocalPosition.x - localPoint.x;
+            float distance = dx * dx;
+            if (distance < nearestDistance)
+            {
+                nearestDistance = distance;
+                nearest = card;
+            }
+        }
+
+        return nearest != null ? nearest : _gestureCard;
+    }
+
+    private void DetachGestureCard(CardUI card)
+    {
+        if (card == null)
+        {
+            return;
+        }
+
+        if (_closingCard == card)
+        {
+            if (_closeRoutine != null)
+            {
+                StopCoroutine(_closeRoutine);
+                _closeRoutine = null;
+            }
+
+            _closingCard = null;
+        }
+
+        if (_openCard == card)
+        {
+            _openCard = null;
+        }
+
+        if (_playCard == card)
+        {
+            _playCard = null;
+        }
+
+        if (_gestureCard != card)
+        {
+            return;
+        }
+
+        _gestureCard = null;
+        _gestureResolved = true;
+        _gestureMode = HandGestureMode.Idle;
+        if (_openCard != null)
+        {
+            _openCard.ApplyHomeVisual();
+            _openCard = null;
+        }
+    }
+
+    private void CancelCloseAndSnap()
+    {
+        if (_closeRoutine != null)
+        {
+            StopCoroutine(_closeRoutine);
+            _closeRoutine = null;
+        }
+
+        if (_closingCard != null)
+        {
+            _closingCard.ApplyHomeVisual();
+            _closingCard = null;
+        }
+    }
+
+    private IEnumerator CloseOpenCardRoutine()
+    {
+        CardUI card = _closingCard;
+        Vector3 startPosition = _closeStartPosition;
+        Quaternion startRotation = _closeStartRotation;
+        Vector3 startScale = _closeStartScale;
+        float duration = closeDuration < 0.01f ? 0.01f : closeDuration;
+        float elapsed = 0f;
+
+        if (card != null)
+        {
+            card.BringToFront();
+        }
+
+        while (elapsed < duration)
+        {
+            if (card == null || !card.gameObject.activeInHierarchy)
+            {
+                break;
+            }
+
+            elapsed += Time.unscaledDeltaTime;
+            float t = Mathf.Clamp01(elapsed / duration);
+            float eased = t * t * (3f - 2f * t);
+            RectTransform rect = (RectTransform)card.transform;
+            rect.localPosition = Vector3.Lerp(startPosition, card.HomeLocalPosition, eased);
+            rect.localRotation = Quaternion.Slerp(startRotation, card.HomeLocalRotation, eased);
+            rect.localScale = Vector3.Lerp(startScale, card.HomeLocalScale, eased);
+            yield return null;
+        }
+
+        if (card != null && card.gameObject.activeInHierarchy && _closingCard == card)
+        {
+            card.ApplyHomeVisual();
+        }
+
+        if (_closingCard == card)
+        {
+            _closingCard = null;
+        }
+
+        _closeRoutine = null;
     }
 
     private void WarmPool()
